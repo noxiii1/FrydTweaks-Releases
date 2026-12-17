@@ -1,0 +1,49 @@
+name: Windows beta smoke test
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: Draft release ID
+        required: true
+      sha256:
+        description: Expected executable SHA-256
+        required: true
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Download and verify draft executable
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          EXPECTED_HASH: ${{ inputs.sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RELEASE_ID -notmatch '^\d+$' -or $env:EXPECTED_HASH -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid inputs' }
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $base = "https://api.github.com/repos/$env:GITHUB_REPOSITORY"
+          $release = Invoke-RestMethod "$base/releases/$env:RELEASE_ID" -Headers $headers
+          $assets = @($release.assets | Where-Object name -EQ 'FrydTweaks-Free-Beta.exe')
+          if ($assets.Count -ne 1) { throw 'Expected one executable asset' }
+          $headers.Accept = 'application/octet-stream'
+          $path = Join-Path $env:RUNNER_TEMP 'FrydTweaks-Free-Beta.exe'
+          Invoke-WebRequest "$base/releases/assets/$($assets[0].id)" -Headers $headers -OutFile $path
+          if ((Get-FileHash $path -Algorithm SHA256).Hash -ne $env:EXPECTED_HASH) { throw 'Checksum mismatch' }
+      - name: Check startup on fresh Windows VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = Join-Path $env:RUNNER_TEMP 'FrydTweaks-Free-Beta.exe'
+          $process = Start-Process -FilePath $path -PassThru
+          try {
+            Start-Sleep -Seconds 30
+            $process.Refresh()
+            if ($process.HasExited) { throw "Application exited early with code $($process.ExitCode)" }
+            Write-Output "Application remained running after 30 seconds. Window handle: $($process.MainWindowHandle)"
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
