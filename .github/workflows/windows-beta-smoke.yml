@@ -43,6 +43,15 @@ jobs:
             Start-Sleep -Seconds 30
             $process.Refresh()
             if ($process.HasExited) { throw "Application exited early with code $($process.ExitCode)" }
+            $modules = @($process.Modules | ForEach-Object ModuleName)
+            if ($modules -notcontains 'coreclr.dll' -or
+                !($modules -contains 'wpfgfx_cor3.dll' -or $modules -contains 'PresentationNative_cor3.dll')) {
+              throw 'The .NET and WPF native modules did not initialize'
+            }
+            $log = Join-Path $env:LOCALAPPDATA 'FrydTweaks/activity.log'
+            if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'Startup splash:|Initialize dashboard:' -Quiet)) {
+              throw 'FrydTweaks reported a startup error'
+            }
             Write-Output "Application remained running after 30 seconds. Window handle: $($process.MainWindowHandle)"
           } finally {
             if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
