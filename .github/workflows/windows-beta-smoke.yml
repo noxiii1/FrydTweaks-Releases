@@ -44,11 +44,15 @@ jobs:
             $process.Refresh()
             if ($process.HasExited) { throw "Application exited early with code $($process.ExitCode)" }
             $modules = @($process.Modules | ForEach-Object ModuleName)
+            Write-Output ("Runtime modules: " + (($modules | Where-Object { $_ -match 'clr|wpf|wpfgfx|presentation|hostfxr|hostpolicy' }) -join ', '))
+            $log = Join-Path $env:LOCALAPPDATA 'FrydTweaks/activity.log'
+            if (Test-Path $log) {
+              Get-Content $log | Where-Object { $_ -match 'Startup splash:|Initialize dashboard:' } | Write-Output
+            }
             if ($modules -notcontains 'coreclr.dll' -or
                 !($modules -contains 'wpfgfx_cor3.dll' -or $modules -contains 'PresentationNative_cor3.dll')) {
               throw 'The .NET and WPF native modules did not initialize'
             }
-            $log = Join-Path $env:LOCALAPPDATA 'FrydTweaks/activity.log'
             if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'Startup splash:|Initialize dashboard:' -Quiet)) {
               throw 'FrydTweaks reported a startup error'
             }
